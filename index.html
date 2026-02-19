@@ -230,14 +230,14 @@
         // ⚠️ 请在这里填写你的 Firebase 配置信息 ⚠️
         // =====================================================
         const firebaseConfig = {
-	    apiKey: "AIzaSyCKlsSnRN8Hh_W3w2Fk5jGmDL8-hncOGqk",
+    	    apiKey: "AIzaSyCKlsSnRN8Hh_W3w2Fk5jGmDL8-hncOGqk",
     	    authDomain: "my-tuition-tracker.firebaseapp.com",
-    	    databaseURL: "https://my-tuition-tracker-default-rtdb.firebaseio.com",
-    	    projectId: "my-tuition-tracker",
-    	    storageBucket: "my-tuition-tracker.firebasestorage.app",
-    	    messagingSenderId: "129428168743",
-    	    appId: "1:129428168743:web:b5a540fb02fac8292b2e02",
-    	    measurementId: "G-VBM40338RX"
+	    databaseURL: "https://my-tuition-tracker-default-rtdb.firebaseio.com",
+	    projectId: "my-tuition-tracker",
+	    storageBucket: "my-tuition-tracker.firebasestorage.app",
+	    messagingSenderId: "129428168743",
+	    appId: "1:129428168743:web:b5a540fb02fac8292b2e02",
+	    measurementId: "G-VBM40338RX"
         };
 
         // =====================================================
@@ -261,6 +261,23 @@
             }
             debugDiv.textContent = msg;
             console.log(msg);
+        }
+
+        // 🔧 修复：统一日期格式处理函数
+        function normalizeDate(dateStr) {
+            if (!dateStr) return '';
+            // 只取 YYYY-MM-DD 部分，去掉时分秒
+            return dateStr.split('T')[0];
+        }
+
+        // 🔧 修复：正确的日期比较函数
+        function isDateInRange(dateStr, startDate, endDate) {
+            var d = normalizeDate(dateStr);
+            var start = normalizeDate(startDate);
+            var end = normalizeDate(endDate);
+            
+            // 字符串比较 ISO 日期格式是安全的
+            return d >= start && d <= end;
         }
 
         function initFirebase() {
@@ -318,11 +335,9 @@
                     eventContent: function(arg) {
                         return { html: '<b>📖 ' + arg.event.extendedProps.count + '节</b>' };
                     },
-                    // 点击日期事件
                     dateClick: function(info) {
                         openModal(info.dateStr);
                     },
-                    // 点击事件（已有补课的日期）
                     eventClick: function(info) {
                         openModal(info.event.startStr);
                     }
@@ -336,31 +351,27 @@
             }
         }
 
-        // 打开修改弹窗
         function openModal(dateStr) {
-            selectedDate = dateStr;
-            var currentCount = allData[dateStr] ? allData[dateStr].count : 0;
+            selectedDate = normalizeDate(dateStr);
+            var currentCount = allData[selectedDate] ? allData[selectedDate].count : 0;
             
-            document.getElementById('modalDate').textContent = '📅 ' + dateStr;
+            document.getElementById('modalDate').textContent = '📅 ' + selectedDate;
             document.getElementById('currentCount').textContent = '当前记录：' + currentCount + ' 节';
             document.getElementById('modalLessonCount').value = currentCount;
             document.getElementById('modalOverlay').classList.add('show');
         }
 
-        // 关闭弹窗
         function closeModal() {
             document.getElementById('modalOverlay').classList.remove('show');
             selectedDate = null;
         }
 
-        // 确认修改
         function confirmModify() {
             if (!selectedDate || !lessonsRef) return;
             
             var newCount = parseInt(document.getElementById('modalLessonCount').value) || 0;
             
             if (newCount <= 0) {
-                // 如果设为0，相当于删除
                 deleteDay();
                 return;
             }
@@ -378,7 +389,6 @@
             });
         }
 
-        // 删除某天记录
         function deleteDay() {
             if (!selectedDate || !lessonsRef) return;
             
@@ -413,12 +423,12 @@
 
         function updateStats() {
             var total = 0, days = 0, todayLessons = 0;
-            var today = new Date().toISOString().split('T')[0];
+            var today = normalizeDate(new Date().toISOString());
             for (var dateKey in allData) {
                 var count = allData[dateKey].count || 0;
                 total += count;
                 days++;
-                if (dateKey === today) todayLessons = count;
+                if (normalizeDate(dateKey) === today) todayLessons = count;
             }
             document.getElementById('totalCount').textContent = total;
             document.getElementById('totalDays').textContent = days;
@@ -434,12 +444,13 @@
                 allData = snapshot.val() || {};
                 updateCalendarEvents();
                 updateStats();
+                showDebug('📊 数据加载完成：共 ' + Object.keys(allData).length + ' 天记录', 'success');
             });
         }
 
         function saveLesson() {
             if (!lessonsRef) { alert('数据库未连接'); return; }
-            var today = new Date().toISOString().split('T')[0];
+            var today = normalizeDate(new Date().toISOString());
             var countInput = parseInt(document.getElementById('lessonCount').value) || 1;
             if (countInput < 1) { alert('请输入有效节数'); return; }
             var todayRef = lessonsRef.child(today);
@@ -455,7 +466,7 @@
 
         function clearToday() {
             if (!lessonsRef) return;
-            var today = new Date().toISOString().split('T')[0];
+            var today = normalizeDate(new Date().toISOString());
             if (confirm('确定清空今天记录？')) {
                 lessonsRef.child(today).remove(function(error) {
                     alert(error ? '失败：' + error.message : '✅ 已清空');
@@ -474,19 +485,52 @@
             }
         }
 
+        // 🔧 修复：日期区间计算函数
         function calculateRange() {
-            var start = document.getElementById('startDate').value;
-            var end = document.getElementById('endDate').value;
-            if (!start || !end) { alert('请选择日期'); return; }
-            if (start > end) { alert('开始日期不能晚于结束日期'); return; }
-            var sum = 0, days = 0;
+            var startInput = document.getElementById('startDate').value;
+            var endInput = document.getElementById('endDate').value;
+            
+            if (!startInput || !endInput) { 
+                alert('请选择开始和结束日期'); 
+                return; 
+            }
+            
+            // 统一格式化日期
+            var start = normalizeDate(startInput);
+            var end = normalizeDate(endInput);
+            
+            if (start > end) { 
+                alert('开始日期不能晚于结束日期'); 
+                return; 
+            }
+
+            var sum = 0;
+            var days = 0;
+            var debugLog = [];
+            
             for (var dateKey in allData) {
-                if (dateKey >= start && dateKey <= end) {
-                    sum += allData[dateKey].count || 0;
+                var normalizedKey = normalizeDate(dateKey);
+                
+                // 使用修复后的比较函数
+                if (isDateInRange(normalizedKey, start, end)) {
+                    var count = allData[dateKey].count || 0;
+                    sum += count;
                     days++;
+                    debugLog.push(normalizedKey + ': ' + count + '节');
                 }
             }
-            document.getElementById('rangeResult').textContent = '📊 ' + start + ' 至 ' + end + '：共 ' + sum + ' 节 (' + days + '天)';
+            
+            // 显示详细结果
+            var resultText = '📊 ' + start + ' 至 ' + end + '：共 ' + sum + ' 节 (' + days + '天)';
+            if (debugLog.length > 0) {
+                resultText += '\n\n明细:\n' + debugLog.join('\n');
+            }
+            
+            document.getElementById('rangeResult').textContent = resultText;
+            
+            // 同时在控制台输出调试信息
+            console.log('区间计算明细:', debugLog);
+            console.log('总计:', sum, '节，共', days, '天');
         }
 
         window.onload = function() {
