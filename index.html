@@ -93,7 +93,7 @@
             justify-content: center; margin-top: 15px; padding: 15px;
             background: #f8f9fa; border-radius: 8px;
         }
-        .result-highlight { font-size: 18px; font-weight: bold; color: #667eea; }
+        .result-highlight { font-size: 18px; font-weight: bold; color: #667eea; white-space: pre-line; }
 
         /* 弹窗样式 */
         .modal-overlay {
@@ -267,6 +267,8 @@
         function normalizeDate(dateStr) {
             if (!dateStr) return '';
             // 只取 YYYY-MM-DD 部分，去掉时分秒
+            // 例如: "2024-02-20T12:34:56.789Z" -> "2024-02-20"
+            // 或者: "2024-02-20" -> "2024-02-20"
             return dateStr.split('T')[0];
         }
 
@@ -276,7 +278,7 @@
             var start = normalizeDate(startDate);
             var end = normalizeDate(endDate);
             
-            // 字符串比较 ISO 日期格式是安全的
+            // 字符串比较 ISO 日期格式是安全的: "2024-02-01" <= "2024-02-20" <= "2024-02-28"
             return d >= start && d <= end;
         }
 
@@ -411,9 +413,10 @@
             for (var dateKey in allData) {
                 var item = allData[dateKey];
                 var count = item.count || 0;
+                // 使用规范化后的 dateKey 作为事件的开始日期
                 events.push({
                     title: '补课 ' + count + '节',
-                    start: dateKey,
+                    start: dateKey, // dateKey 已经在 loadLessons 中规范化了
                     allDay: true,
                     extendedProps: { count: count }
                 });
@@ -424,11 +427,11 @@
         function updateStats() {
             var total = 0, days = 0, todayLessons = 0;
             var today = normalizeDate(new Date().toISOString());
-            for (var dateKey in allData) {
+            for (var dateKey in allData) { // dateKey 已经规范化
                 var count = allData[dateKey].count || 0;
                 total += count;
                 days++;
-                if (normalizeDate(dateKey) === today) todayLessons = count;
+                if (dateKey === today) todayLessons = count;
             }
             document.getElementById('totalCount').textContent = total;
             document.getElementById('totalDays').textContent = days;
@@ -441,10 +444,30 @@
                 return;
             }
             lessonsRef.on('value', function(snapshot) {
-                allData = snapshot.val() || {};
+                var rawData = snapshot.val() || {};
+                allData = {}; // 重置
+                var processedCount = 0;
+
+                // 🔧 修复：在加载时就规范化所有日期键
+                for (var originalKey in rawData) {
+                    var normalizedKey = normalizeDate(originalKey);
+                    // 如果多个原始键映射到同一个规范化键，则合并（理论上不应该发生）
+                    if (allData[normalizedKey]) {
+                         // 如果已存在，可以选择保留较大的值或相加，这里选择相加
+                         allData[normalizedKey].count += rawData[originalKey].count || 0;
+                         // 更新时间戳为较新的那个
+                         if (rawData[originalKey].updatedAt > allData[normalizedKey].updatedAt) {
+                             allData[normalizedKey].updatedAt = rawData[originalKey].updatedAt;
+                         }
+                    } else {
+                         allData[normalizedKey] = rawData[originalKey];
+                    }
+                    processedCount++;
+                }
+                
                 updateCalendarEvents();
                 updateStats();
-                showDebug('📊 数据加载完成：共 ' + Object.keys(allData).length + ' 天记录', 'success');
+                showDebug('📊 数据加载完成：共 ' + processedCount + ' 条原始记录，规范化后 ' + Object.keys(allData).length + ' 天', 'success');
             });
         }
 
@@ -453,7 +476,7 @@
             var today = normalizeDate(new Date().toISOString());
             var countInput = parseInt(document.getElementById('lessonCount').value) || 1;
             if (countInput < 1) { alert('请输入有效节数'); return; }
-            var todayRef = lessonsRef.child(today);
+            var todayRef = lessonsRef.child(today); // 使用规范化后的日期作为键
             todayRef.once('value', function(snapshot) {
                 var current = snapshot.val();
                 var newCount = (current ? current.count : 0) + countInput;
@@ -485,7 +508,7 @@
             }
         }
 
-        // 🔧 修复：日期区间计算函数
+        // 🔧 修复：日期区间计算函数 (最终版)
         function calculateRange() {
             var startInput = document.getElementById('startDate').value;
             var endInput = document.getElementById('endDate').value;
@@ -506,31 +529,31 @@
 
             var sum = 0;
             var days = 0;
-            var debugLog = [];
+            var includedDates = []; // 记录包含的日期
             
-            for (var dateKey in allData) {
-                var normalizedKey = normalizeDate(dateKey);
-                
+            // 🔧 修复：遍历规范化后的 allData
+            for (var dateKey in allData) { // dateKey 现在已经是 'YYYY-MM-DD' 格式
                 // 使用修复后的比较函数
-                if (isDateInRange(normalizedKey, start, end)) {
+                if (isDateInRange(dateKey, start, end)) {
                     var count = allData[dateKey].count || 0;
                     sum += count;
                     days++;
-                    debugLog.push(normalizedKey + ': ' + count + '节');
+                    includedDates.push(dateKey + ': ' + count + '节');
                 }
             }
             
-            // 显示详细结果
+            // 构建结果文本
             var resultText = '📊 ' + start + ' 至 ' + end + '：共 ' + sum + ' 节 (' + days + '天)';
-            if (debugLog.length > 0) {
-                resultText += '\n\n明细:\n' + debugLog.join('\n');
+            if (includedDates.length > 0) {
+                 resultText += '\n\n包含的日期:\n' + includedDates.join('\n');
+            } else {
+                 resultText += '\n\n(此期间无记录)';
             }
             
             document.getElementById('rangeResult').textContent = resultText;
             
             // 同时在控制台输出调试信息
-            console.log('区间计算明细:', debugLog);
-            console.log('总计:', sum, '节，共', days, '天');
+            console.log('区间计算明细:', { start, end, includedDates, sum, days });
         }
 
         window.onload = function() {
@@ -540,8 +563,8 @@
             if (firebaseOk && calendarOk) loadLessons();
             var today = new Date();
             var firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
-            document.getElementById('endDate').value = today.toISOString().split('T')[0];
-            document.getElementById('startDate').value = firstDay.toISOString().split('T')[0];
+            document.getElementById('endDate').value = normalizeDate(today.toISOString());
+            document.getElementById('startDate').value = normalizeDate(firstDay.toISOString());
         };
     </script>
 </body>
